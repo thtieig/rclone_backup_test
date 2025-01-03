@@ -1,7 +1,9 @@
 
-# Backup Verification Script - v1
+# Backup Verification Script - v1.1
 
-This script verifies that backup files are correctly copied and intact by comparing a randomly selected set of files between local directories and remote storage locations using rclone.
+This script verifies that backup files are correctly copied and intact by comparing a randomly selected set of files between local directories and remote storage locations using *rclone*.
+In case of failure, it will retry 3 times, just to be sure.  
+At the end of the run, a report is generated.  
 
 ## Requirements
 
