@@ -1,10 +1,13 @@
 #!/bin/bash
 
-# Configuration file path
-CONFIG_FILE="backup_verify_config.sh"
+# Get the absolute path of the directory where the script is located
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
+
+# Path to the configuration file
+CONFIG_FILE="$SCRIPT_DIR/backup_verify_config.sh"
 
 # Load config
-source $CONFIG_FILE
+source "$CONFIG_FILE"
 
 # Ensure BASE_DIR exists, but only TEMP_DIR is cleared after execution
 mkdir -p "$BASE_DIR"
