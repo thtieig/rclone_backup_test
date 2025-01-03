@@ -82,10 +82,6 @@ verify_file_with_retry() {
         log "Attempting to download file from remote: rclone copy $remote_file $TEMP_DIR/$label/"
         rclone copy "$remote_file" "$TEMP_DIR/$label/" --include "$relative_path" --quiet
 
-        # Pause before file verification to allow manual changes
-        echo "Press Enter to continue or modify the temporary file to simulate an error..."
-        read -p "Press Enter to proceed"
-
         # Perform the comparison
         if cmp -s "$source_file" "$TEMP_DIR/$label/$relative_path"; then
             log "File $relative_path verified successfully on attempt $((retry_count + 1))."
@@ -118,10 +114,15 @@ verify_file_with_retry() {
             echo "  ✓ $relative_path - Success" >> "$SUMMARY_FILE"
         fi
     else
-        # File failed all retries, increment fail count
+        # File failed all retries, increment fail count and provide the rclone command
         if [ "$fail_after_retries" = true ]; then
             echo "  ✗ $relative_path - Failed" >> "$SUMMARY_FILE"
             FAIL_COUNT=$((FAIL_COUNT + 1))
+
+            # Generate the rclone compare command to manually verify the file
+            echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
+            echo "  rclone check $source_file $remote_file --include $relative_path" >> "$SUMMARY_FILE"
+            echo "" >> "$SUMMARY_FILE"
         fi
     fi
 }
