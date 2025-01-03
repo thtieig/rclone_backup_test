@@ -14,6 +14,7 @@ mkdir -p "$TEMP_DIR"
 SUMMARY_FILE="$TEMP_DIR/summary.log"
 SUCCESS_COUNT=0
 FAIL_COUNT=0
+RETRIES_COUNT=0
 
 # Show help and exit
 show_help() {
@@ -63,6 +64,68 @@ log() {
     fi
 }
 
+# Function to verify a single file with retry logic
+verify_file_with_retry() {
+    local file=$1
+    local relative_path=$2
+    local label=$3
+    local source_file=$4
+    local remote_file=$5
+    local retry_count=0
+    local max_retries=3
+    local success=false
+    local retried=0
+    local fail_after_retries=false
+
+    while [ $retry_count -lt $max_retries ]; do
+        # Download the file from backup for each retry
+        log "Attempting to download file from remote: rclone copy $remote_file $TEMP_DIR/$label/"
+        rclone copy "$remote_file" "$TEMP_DIR/$label/" --include "$relative_path" --quiet
+
+        # Pause before file verification to allow manual changes
+        echo "Press Enter to continue or modify the temporary file to simulate an error..."
+        read -p "Press Enter to proceed"
+
+        # Perform the comparison
+        if cmp -s "$source_file" "$TEMP_DIR/$label/$relative_path"; then
+            log "File $relative_path verified successfully on attempt $((retry_count + 1))."
+            SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+            success=true
+            retried=$retry_count
+            break
+        else
+            log "File $relative_path failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
+            fail_after_retries=true
+
+            # If retries remain, sleep before retrying
+            if [ $retry_count -lt $((max_retries - 1)) ]; then
+                echo "Retrying verification in 5 seconds... (Attempt $((retry_count + 2))/$max_retries)"
+                sleep 5
+            fi
+        fi
+        retry_count=$((retry_count + 1))
+    done
+    
+    # Clean up the file after verification
+    rm -f "$TEMP_DIR/$label/$relative_path"
+
+    if [ "$success" = true ]; then
+        # Add success result to the summary
+        if [ $retried -gt 0 ]; then
+            echo "  ✓ $relative_path - Success (retried $retried times)" >> "$SUMMARY_FILE"
+            RETRIES_COUNT=$((RETRIES_COUNT + 1))
+        else
+            echo "  ✓ $relative_path - Success" >> "$SUMMARY_FILE"
+        fi
+    else
+        # File failed all retries, increment fail count
+        if [ "$fail_after_retries" = true ]; then
+            echo "  ✗ $relative_path - Failed" >> "$SUMMARY_FILE"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+        fi
+    fi
+}
+
 # Function to verify files
 verify_files() {
     local label=$1
@@ -77,29 +140,15 @@ verify_files() {
 
     for file in "${files[@]}"; do
         log "Testing file: $file"
-        
+
         # Strip the source directory prefix
         relative_path=${file#"$source_dir"}
-        
+
         # Create a subdirectory in TEMP_DIR for this backup
         mkdir -p "$TEMP_DIR/$label/$(dirname "$relative_path")"
-        
-        # Download the file from backup
-        rclone copy "$remote" "$TEMP_DIR/$label/" --include "$relative_path" --quiet
-        
-        # Compare files
-        if cmp -s "$file" "$TEMP_DIR/$label/$relative_path"; then
-            log "File $relative_path verified successfully."
-            echo "  ✓ $relative_path - Success" >> "$SUMMARY_FILE"
-            SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
-        else
-            log "File $relative_path failed verification! Source and backup files differ or backup file is missing."
-            echo "  ✗ $relative_path - Failed" >> "$SUMMARY_FILE"
-            FAIL_COUNT=$((FAIL_COUNT + 1))
-        fi
 
-        # Remove verified file copy to save space
-        rm -f "$TEMP_DIR/$label/$relative_path"
+        # Perform the file verification with retry
+        verify_file_with_retry "$file" "$relative_path" "$label" "$file" "$remote"
     done
 }
 
@@ -123,6 +172,9 @@ echo -e "\nVerification Completed at $(date)" >> "$SUMMARY_FILE"
 echo -e "\nTotal Files Checked: $TOTAL_COUNT" >> "$SUMMARY_FILE"
 echo "  ✓ Success: $SUCCESS_COUNT" >> "$SUMMARY_FILE"
 echo "  ✗ Failed: $FAIL_COUNT" >> "$SUMMARY_FILE"
+if [ $RETRIES_COUNT -gt 0 ]; then
+    echo "  (Note: $RETRIES_COUNT files retried)" >> "$SUMMARY_FILE"
+fi
 
 log "Backup verification completed at $(date)"
 cat "$SUMMARY_FILE" >> "$LOG_FILE"
@@ -132,7 +184,7 @@ if ! $QUIET; then
     cat "$SUMMARY_FILE"
 fi
 
-# Email notifications
+# Email notifications if there are failures
 if $NOTIFY_ALWAYS || [[ $FAIL_COUNT -gt 0 ]]; then
     mail -s "Backup Verification Report" "$EMAIL" < "$LOG_FILE"
 fi
