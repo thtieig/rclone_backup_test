@@ -1,109 +1,198 @@
 #!/bin/bash
 
-# Include configuration
-source "$(dirname "$0")/backup_verify_config.sh"
+# Get the absolute path of the directory where the script is located
+SCRIPT_DIR=$(dirname "$(realpath "$0")")
 
-# Configuration values
-RETRIES=3
-RETRY_DELAY=5
+# Path to the configuration file
+CONFIG_FILE="$SCRIPT_DIR/backup_verify_config.sh"
 
-# Function to calculate MD5 hash
-calculate_md5() {
-    md5sum "$1" | awk '{ print $1 }'
+# Load config
+source "$CONFIG_FILE"
+
+# Ensure BASE_DIR exists, but only TEMP_DIR is cleared after execution
+mkdir -p "$BASE_DIR"
+mkdir -p "$TEMP_DIR"
+
+# Report vars
+SUMMARY_FILE="$TEMP_DIR/summary.log"
+SUCCESS_COUNT=0
+FAIL_COUNT=0
+RETRIES_COUNT=0
+
+# Show help and exit
+show_help() {
+    cat <<EOF
+Usage: $(basename "$0") [options]
+
+Options:
+  --help, -h            Show this help message and exit
+  --quiet               Suppress all output to the console
+  --files=N             Set the number of files to check per backup set (default: 2)
+  --notify-always       Always send an email notification, regardless of the result
+  --email=EMAIL         Override the default email address for notifications
+EOF
+    exit 0
 }
 
-# Function to compare MD5 hashes of local and remote files
-compare_md5() {
-    local local_file="$1"
-    local remote_file="$2"
-    local backup_set="$3"
+# Parse arguments
+for arg in "$@"; do
+    case $arg in
+        --help|-h)
+            show_help
+            ;;
+        --quiet)
+            QUIET=true
+            shift
+            ;;
+        --files=*)
+            TEST_FILE_COUNT="${arg#*=}"
+            shift
+            ;;
+        --notify-always)
+            NOTIFY_ALWAYS=true
+            shift
+            ;;
+        --email=*)
+            EMAIL="${arg#*=}"
+            shift
+            ;;
+    esac
+done
 
-    echo "Verifying $local_file with remote path $remote_file..."
-
-    # Calculate local file MD5 hash
-    local local_md5
-    local_md5=$(calculate_md5 "$local_file")
-    echo "Local MD5: $local_md5"
-
-    # Ensure TEMP_DIR exists
-    mkdir -p "$TEMP_DIR"
-
-    # Download the remote file to a temporary location (clean up any double slashes)
-    temp_file="$TEMP_DIR/$(basename "$local_file")"
-    echo "Downloading remote file..."
-    rclone copy "$backup_set:$remote_file" "$temp_file" --quiet
-
-    # Check if the file exists after download
-    if [[ ! -f "$temp_file" ]]; then
-        echo "Error: Failed to download the remote file."
-        return 1
-    fi
-
-    # Calculate remote file MD5 hash
-    local remote_md5
-    remote_md5=$(calculate_md5 "$temp_file")
-    echo "Remote MD5: $remote_md5"
-
-    # Compare MD5 hashes
-    if [[ "$local_md5" == "$remote_md5" ]]; then
-        echo "MD5 hashes match. File is verified."
-        rm -f "$temp_file"  # Clean up temp file
-        return 0
-    else
-        echo "MD5 hashes do not match. Redownloading..."
-        rm -f "$temp_file"  # Clean up temp file
-        return 1
+# Log and optionally print messages
+log() {
+    echo "$1" >> "$LOG_FILE"
+    if ! $QUIET; then
+        echo "$1"
     fi
 }
 
-# Main loop for backup sets
-for backup_set in "${!BACKUP_SETS[@]}"; do
-    local_dir="${BACKUP_SETS[$backup_set]}"
-    
-    echo "Processing backup set: $backup_set (local path: $local_dir)"
+# Function to verify a single file with retry logic using rclone check (without downloading)
+verify_file_with_retry() {
+    local file="$1"
+    local relative_path="$2"
+    local label="$3"
+    local source_file="$4"
+    local remote_file="$5"
+    local retry_count=0
+    local max_retries=3
+    local success=false
+    local retried=0
+    local fail_after_retries=false
 
-    # Select a random file to verify from the local directory, excluding directories
-    files=()
-    for file in "$local_dir"/*; do
-        if [[ -f "$file" ]]; then  # Ensure it's a file, not a directory
-            files+=("$file")
+    while [ $retry_count -lt $max_retries ]; do
+        # Properly quote paths to handle special characters like spaces
+        log "Checking file integrity using rclone check: rclone check \"$source_file\" \"$remote_file\""
+        
+        # Use rclone check to compare the local file and remote backup
+        rclone check "$source_file" "$remote_file" --quiet
+
+        # If rclone check reports no differences, consider the verification successful
+        if [ $? -eq 0 ]; then
+            log "File $relative_path verified successfully on attempt $((retry_count + 1))."
+            SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
+            success=true
+            retried=$retry_count
+            break
+        else
+            log "File $relative_path failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
+            fail_after_retries=true
+
+            # If retries remain, sleep before retrying
+            if [ $retry_count -lt $((max_retries - 1)) ]; then
+                echo "Retrying verification in 5 seconds... (Attempt $((retry_count + 2))/$max_retries)"
+                sleep 5
+            fi
         fi
+        retry_count=$((retry_count + 1))
     done
 
-    if [[ ${#files[@]} -gt 0 ]]; then
-        file="${files[RANDOM % ${#files[@]}]}"  # Random file selection
-
-        # Start retry loop
-        attempt=1
-        while [[ $attempt -le $RETRIES ]]; do
-            # Get the correct remote path based on backup set
-            case "$backup_set" in
-                *local) remote_file="${backup_set//_local/}" ;;
-                *remote) remote_file="$backup_set" ;;
-                *) remote_file="$backup_set" ;;
-            esac
-
-            echo "Attempt $attempt of $RETRIES for $file..."
-
-            # Compare the files
-            compare_md5 "$file" "$remote_file" "$backup_set"
-            result=$?
-
-            if [[ $result -eq 0 ]]; then
-                echo "File verification succeeded."
-                break
-            else
-                echo "Download failed. Retrying in $RETRY_DELAY seconds..."
-                ((attempt++))
-                sleep "$RETRY_DELAY"
-            fi
-
-            if [[ $attempt -gt $RETRIES ]]; then
-                echo "Verification failed after $RETRIES attempts for $file."
-            fi
-        done
+    if [ "$success" = true ]; then
+        # Add success result to the summary
+        if [ $retried -gt 0 ]; then
+            echo "  ✓ $relative_path - Success (retried $retried times)" >> "$SUMMARY_FILE"
+            RETRIES_COUNT=$((RETRIES_COUNT + 1))
+        else
+            echo "  ✓ $relative_path - Success" >> "$SUMMARY_FILE"
+        fi
     else
-        echo "No files found in $local_dir. Skipping backup set."
+        # File failed all retries, increment fail count and provide the rclone check command
+        if [ "$fail_after_retries" = true ]; then
+            echo "  ✗ $relative_path - Failed" >> "$SUMMARY_FILE"
+            FAIL_COUNT=$((FAIL_COUNT + 1))
+
+            # Generate the rclone check command to manually verify the file
+            echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
+            echo "  rclone check \"$source_file\" \"$remote_file\"" >> "$SUMMARY_FILE"
+            echo "" >> "$SUMMARY_FILE"
+        fi
+    fi
+}
+
+
+
+# Function to verify files
+verify_files() {
+    local label=$1
+    local source_dir=$2
+    local remote=$3
+
+    log "Verifying backup for $label"
+    echo -e "\nBackup Set: $label" >> "$SUMMARY_FILE"
+
+    # Randomly select TEST_FILE_COUNT files safely
+    readarray -t files < <(find "$source_dir" -type f -print0 | shuf -z -n "$TEST_FILE_COUNT" | xargs -0 -I{} printf '%s\n' {})
+
+    for file in "${files[@]}"; do
+        log "Testing file: $file"
+
+        # Strip the source directory prefix
+        relative_path=${file#"$source_dir"}
+
+        # Create a subdirectory in TEMP_DIR for this backup
+        mkdir -p "$TEMP_DIR/$label/$(dirname "$relative_path")"
+
+        # Perform the file verification with retry
+        verify_file_with_retry "$file" "$relative_path" "$label" "$file" "$remote"
+    done
+}
+
+# Start verification process
+echo "Backup verification started at $(date)" > "$LOG_FILE"
+echo "Summary of Backup Verification" > "$SUMMARY_FILE"
+
+# Iterate over the BACKUP_SETS and process them
+for backup in "${!BACKUP_SETS[@]}"; do
+    if [[ "$backup" == *"_local" ]]; then
+        local_dir=${BACKUP_SETS[$backup]}
+        remote_dir=${BACKUP_SETS["${backup/_local/_remote}"]}
+        verify_files "$backup" "$local_dir" "$remote_dir"
+        rm -rf "$TEMP_DIR/$backup"  # Only delete the temporary files after processing each backup set
     fi
 done
 
+# Final summary
+TOTAL_COUNT=$((SUCCESS_COUNT + FAIL_COUNT))
+echo -e "\nVerification Completed at $(date)" >> "$SUMMARY_FILE"
+echo -e "\nTotal Files Checked: $TOTAL_COUNT" >> "$SUMMARY_FILE"
+echo "  ✓ Success: $SUCCESS_COUNT" >> "$SUMMARY_FILE"
+echo "  ✗ Failed: $FAIL_COUNT" >> "$SUMMARY_FILE"
+if [ $RETRIES_COUNT -gt 0 ]; then
+    echo "  (Note: $RETRIES_COUNT files retried)" >> "$SUMMARY_FILE"
+fi
+
+log "Backup verification completed at $(date)"
+cat "$SUMMARY_FILE" >> "$LOG_FILE"
+
+# Show the summary in the console when running manually
+if ! $QUIET; then
+    cat "$SUMMARY_FILE"
+fi
+
+# Email notifications if there are failures
+if $NOTIFY_ALWAYS || [[ $FAIL_COUNT -gt 0 ]]; then
+    mail -s "Backup Verification Report" "$EMAIL" < "$LOG_FILE"
+fi
+
+# Cleanup TEMP_DIR but preserve BASE_DIR
+rm -rf "$TEMP_DIR"
