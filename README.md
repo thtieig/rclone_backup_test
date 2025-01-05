@@ -1,7 +1,8 @@
 
-# Backup Verification Script - v1.1
+# Backup Verification Script - v2.0
 
-This script verifies that backup files are correctly copied and intact by comparing a randomly selected set of files between local directories and remote storage locations using *rclone*.
+This script verifies that backup files are matching between local and remote copy.
+It picks a random file from local - one each backupset (default is 2, can be overwritten), pull the remote copy locally in a temporary folder, and verify with `md5sum` that files are identical. If not, it will notify.  
 In case of failure, it will retry 3 times, just to be sure.  
 At the end of the run, a report is generated.  
 
@@ -9,6 +10,7 @@ At the end of the run, a report is generated.
 
 - **rclone**: The script uses `rclone` to interact with remote storage.
 - **bash**: The script is written in bash, and requires a bash-compatible shell to run.
+- **md5sum**: The script uses this to compare the files.  
 
 ## Installation and Setup
 
