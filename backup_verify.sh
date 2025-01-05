@@ -30,7 +30,7 @@ Options:
   --number-of-files=N   Set the number of files to check per backup set (default: 2)
   --notify-always       Always send an email notification, regardless of the result
   --email=EMAIL         Override the default email address for notifications
-  --file=FILE           Specify a specific file to verify
+  --file=FILE           Specify a specific file to verify (this disables --number-of-files flag)
 EOF
     exit 0
 }
