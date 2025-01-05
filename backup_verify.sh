@@ -1,4 +1,4 @@
-#!/bin/bash -x
+#!/bin/bash
 
 # Get the absolute path of the directory where the script is located
 SCRIPT_DIR=$(dirname "$(realpath "$0")")
@@ -84,26 +84,25 @@ verify_file_with_retry() {
     local success=false
     local retried=0
     local fail_after_retries=false
+    local file_name=$(basename "$source_file")
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        log "Attempting to download file from remote: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
-        file_name=$(basename "$source_file")
-        log "Filename: $file_name"
-        echo "wait"
-        read void
+        echo -e "\n"
+        log "Attempting to download $file_name from remote backupset $remote_backupset"
+        echo "Running: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
         rclone copy "$remote_backupset:/$relative_path" "$TEMP_DIR/$label/"
-        echo "wait"
-        read void
+
         # Perform the comparison
+        echo "Running comparison"
         if cmp -s "$source_file" "$TEMP_DIR/$label/$file_name"; then
-            log "File $relative_path verified successfully on attempt $((retry_count + 1))."
+            log "File $file_name verified successfully on attempt $((retry_count + 1))."
             SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
             success=true
             retried=$retry_count
             break
         else
-            log "File $relative_path failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
+            log "File $file_name failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
             fail_after_retries=true
 
             # If retries remain, sleep before retrying
@@ -190,18 +189,14 @@ verify_specific_file() {
             # Ensure the remote path does not have an extra slash
             remote_dir="${remote_dir%/}"
 
-            # Ensure the remote file path is constructed correctly
-            remote_file="${remote_dir}${relative_path}"
-
-            log "Remote file path for rclone: $remote_file"  # Debugging log
-echo "waiiiit" ; read void
             # Now call the verification function with the correct paths
-            verify_file_with_retry "$file" "$relative_path" "$label" "$source_file" "$remote_file"
+            verify_file_with_retry "$file" "$relative_path" "$label" "$source_file" "$remote_dir"
             return
         fi
     done
 
-    log "No matching backup set found for $file"
+    log "No matching backup set found for $file. Are you sure is it backed up?"
+    exit 1
 }
 
 # Start verification process
