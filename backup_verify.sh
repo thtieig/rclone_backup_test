@@ -115,8 +115,8 @@ verify_file_with_retry() {
         retry_count=$((retry_count + 1))
     done
     
-    # Clean up the file after verification
-    rm -f "$TEMP_DIR/$label/$relative_path"
+    # Clean up the temporary local file after verification
+    rm -f "$TEMP_DIR/$label/$file_name"
 
     if [ "$success" = true ]; then
         # Add success result to the summary
