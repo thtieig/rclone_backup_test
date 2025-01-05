@@ -78,7 +78,7 @@ verify_file_with_retry() {
     local relative_path=$2
     local label=$3
     local source_file=$4
-    local remote_file=$5
+    local remote_backupset=$5
     local retry_count=0
     local max_retries=3
     local success=false
@@ -87,12 +87,12 @@ verify_file_with_retry() {
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        log "Attempting to download file from remote: rclone copy \"$remote_file:/$relative_path\" \"$TEMP_DIR/$label/\""
+        log "Attempting to download file from remote: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
         file_name=$(basename "$source_file")
         log "Filename: $file_name"
         echo "wait"
         read void
-        rclone copy "$remote_file:/$relative_path" "$TEMP_DIR/$label/"
+        rclone copy "$remote_backupset:/$relative_path" "$TEMP_DIR/$label/"
         echo "wait"
         read void
         # Perform the comparison
@@ -134,7 +134,7 @@ verify_file_with_retry() {
 
             # Generate the rclone compare command to manually verify the file
             echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
-            echo "  rclone copy \"$remote_file\" \"$TEMP_DIR/$label/\" " >> "$SUMMARY_FILE"
+            echo "  rclone copy \"$remote_backupset\" \"$TEMP_DIR/$label/\" " >> "$SUMMARY_FILE"
             echo "  Manually compare \"$source_file\" with \"$TEMP_DIR/$label/$file_name\" " >> "$SUMMARY_FILE"
             echo "  Do NOT forget to cleanup \"$TEMP_DIR\" after checking." >> "$SUMMARY_FILE"
             echo "" >> "$SUMMARY_FILE"
@@ -161,7 +161,7 @@ verify_files() {
         relative_path=${file#"$source_dir"}
 
         # Create a subdirectory in TEMP_DIR for this backup
-        mkdir -p "$TEMP_DIR/$label/$(dirname "$relative_path")"
+        mkdir -p "$TEMP_DIR/$label"
 
         # Perform the file verification with retry
         verify_file_with_retry "$file" "$relative_path" "$label" "$file" "$remote"
@@ -194,7 +194,7 @@ verify_specific_file() {
             remote_file="${remote_dir}${relative_path}"
 
             log "Remote file path for rclone: $remote_file"  # Debugging log
-
+echo "waiiiit" ; read void
             # Now call the verification function with the correct paths
             verify_file_with_retry "$file" "$relative_path" "$label" "$source_file" "$remote_file"
             return
