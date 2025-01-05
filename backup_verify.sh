@@ -82,7 +82,7 @@ verify_file_with_retry() {
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        log "Attempting to download file from remote: rclone copy $remote_file $TEMP_DIR/$label/"
+        log "Attempting to download file from remote: rclone copy \"$remote_file\" \"$TEMP_DIR/$label/\" --include \"$relative_path\" --quiet"
         rclone copy "$remote_file" "$TEMP_DIR/$label/" --include "$relative_path" --quiet
 
         # Perform the comparison
@@ -124,7 +124,7 @@ verify_file_with_retry() {
 
             # Generate the rclone compare command to manually verify the file
             echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
-            echo "  rclone check $source_file $remote_file --include $relative_path" >> "$SUMMARY_FILE"
+            echo "  rclone check \"$source_file\" $remote_file --include \"$relative_path\"" >> "$SUMMARY_FILE"
             echo "" >> "$SUMMARY_FILE"
         fi
     fi
