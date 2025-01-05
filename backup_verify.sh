@@ -87,13 +87,16 @@ verify_file_with_retry() {
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        log "Attempting to download file from remote: rclone copy \"$remote_file\" \"$TEMP_DIR/$label/\""
-        rclone copy "$remote_file" "$TEMP_DIR/$label/"
+        log "Attempting to download file from remote: rclone copy \"$remote_file:/$relative_path\" \"$TEMP_DIR/$label/\""
+        file_name=$(basename "$source_file")
+        log "Filename: $file_name"
+        echo "wait"
+        read void
+        rclone copy "$remote_file:/$relative_path" "$TEMP_DIR/$label/"
         echo "wait"
         read void
         # Perform the comparison
-        dowloaded_file="$(ls $TEMP_DIR/$label)"
-        if cmp -s "$source_file" "$TEMP_DIR/$label/$dowloaded_file"; then
+        if cmp -s "$source_file" "$TEMP_DIR/$label/$file_name"; then
             log "File $relative_path verified successfully on attempt $((retry_count + 1))."
             SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
             success=true
@@ -182,8 +185,13 @@ verify_specific_file() {
             source_file="$file"
             # Strip the local directory part to get the relative file path for remote
             relative_path=${file#"$local_dir"}
+
+            # Ensure the remote path does not have an extra slash
+            remote_dir="${remote_dir%/}"
+
             # Ensure the remote file path is constructed correctly
             remote_file="${remote_dir}${relative_path}"
+
             log "Remote file path for rclone: $remote_file"  # Debugging log
 
             # Now call the verification function with the correct paths
