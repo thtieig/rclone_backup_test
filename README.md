@@ -62,6 +62,19 @@ To run the script manually, you can simply execute it in your terminal:
 ```
 You can always see all the options available using the flag `-h`.  
 
+```bash
+./backup_verify.sh -h
+Usage: backup_verify.sh [options]
+
+Options:
+  --help, -h            Show this help message and exit
+  --quiet               Suppress all output to the console
+  --number-of-files=N   Set the number of files to check per backup set (default: 2)
+  --notify-always       Always send an email notification, regardless of the result
+  --email=EMAIL         Override the default email address for notifications
+  --file=FILE           Specify a specific file to verify
+```
+
 ### 7. Email Notifications
 
 The script sends email notifications with the verification results, if enabled. Ensure that the system has a working mail setup, and that the email address in the configuration file is correct.

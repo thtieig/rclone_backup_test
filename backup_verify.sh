@@ -88,13 +88,12 @@ verify_file_with_retry() {
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        echo -e "\n"
         log "Attempting to download $file_name from remote backupset $remote_backupset"
-        echo "Running: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
+        log "Running: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
         rclone copy "$remote_backupset:/$relative_path" "$TEMP_DIR/$label/"
 
         # Perform the comparison
-        echo "Running comparison"
+        log "Running comparison"
         if cmp -s "$source_file" "$TEMP_DIR/$label/$file_name"; then
             log "File $file_name verified successfully on attempt $((retry_count + 1))."
             SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
