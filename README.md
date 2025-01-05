@@ -1,7 +1,8 @@
 
-# Backup Verification Script - v1.1
+# Backup Verification Script - v2.0
 
-This script verifies that backup files are correctly copied and intact by comparing a randomly selected set of files between local directories and remote storage locations using *rclone*.
+This script verifies that backup files are matching between local and remote copy.
+It picks a random file from local - one each backupset (default is 2, can be overwritten), pull the remote copy locally in a temporary folder, and verify with `cmp` that files are identical. If not, it will notify.  
 In case of failure, it will retry 3 times, just to be sure.  
 At the end of the run, a report is generated.  
 
@@ -9,6 +10,7 @@ At the end of the run, a report is generated.
 
 - **rclone**: The script uses `rclone` to interact with remote storage.
 - **bash**: The script is written in bash, and requires a bash-compatible shell to run.
+- **cmp**: The script uses this to compare the files.  
 
 ## Installation and Setup
 
@@ -59,6 +61,20 @@ To run the script manually, you can simply execute it in your terminal:
 ./backup_verify.sh
 ```
 You can always see all the options available using the flag `-h`.  
+
+```bash
+./backup_verify.sh -h
+Usage: backup_verify.sh [options]
+
+Options:
+  --help, -h            Show this help message and exit
+  --quiet               Suppress all output to the console
+  --number-of-files=N   Set the number of files to check per backup set (default: 2)
+  --notify-always       Always send an email notification, regardless of the result
+  --email=EMAIL         Override the default email address for notifications
+  --file=FILE           Specify a specific file to verify (this disables --number-of-files flag)
+```
+
 
 ### 7. Email Notifications
 

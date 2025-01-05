@@ -11,12 +11,12 @@ TEST_FILE_COUNT=2       # Default number of files to test per backup set (use --
 NOTIFY_ALWAYS=false     # Set to true to always send notifications (use --notify-always flag to force true when running)
 QUIET=false             # Set to true to suppress output (use --quiet flag to enable this when running)
 
-# Directories to verify
+# Backupsets to automatically verify - remote label is the name(s) set in `rclone config show`
 declare -A BACKUP_SETS=( 
     ["koofr_local"]="/data/koofr/"
-    ["koofr_remote"]="koofr:/"
+    ["koofr_remote"]="koofr"
     ["onedrive_local"]="/data/onedrive/"
-    ["onedrive_remote"]="onedrive:/"
+    ["onedrive_remote"]="onedrive"
 )
 
 # Log file

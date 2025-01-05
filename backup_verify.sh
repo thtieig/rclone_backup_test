@@ -27,9 +27,10 @@ Usage: $(basename "$0") [options]
 Options:
   --help, -h            Show this help message and exit
   --quiet               Suppress all output to the console
-  --files=N             Set the number of files to check per backup set (default: 2)
+  --number-of-files=N   Set the number of files to check per backup set (default: 2)
   --notify-always       Always send an email notification, regardless of the result
   --email=EMAIL         Override the default email address for notifications
+  --file=FILE           Specify a specific file to verify (this disables --number-of-files flag)
 EOF
     exit 0
 }
@@ -44,7 +45,7 @@ for arg in "$@"; do
             QUIET=true
             shift
             ;;
-        --files=*)
+        --number-of-files=*|--files=* )
             TEST_FILE_COUNT="${arg#*=}"
             shift
             ;;
@@ -52,8 +53,12 @@ for arg in "$@"; do
             NOTIFY_ALWAYS=true
             shift
             ;;
-        --email=*)
+        --email=* )
             EMAIL="${arg#*=}"
+            shift
+            ;;
+        --file=* )
+            SPECIFIED_FILE="${arg#*=}"
             shift
             ;;
     esac
@@ -73,27 +78,30 @@ verify_file_with_retry() {
     local relative_path=$2
     local label=$3
     local source_file=$4
-    local remote_file=$5
+    local remote_backupset=$5
     local retry_count=0
     local max_retries=3
     local success=false
     local retried=0
     local fail_after_retries=false
+    local file_name=$(basename "$source_file")
 
     while [ $retry_count -lt $max_retries ]; do
         # Download the file from backup for each retry
-        log "Attempting to download file from remote: rclone copy $remote_file $TEMP_DIR/$label/"
-        rclone copy "$remote_file" "$TEMP_DIR/$label/" --include "$relative_path" --quiet
+        log "Attempting to download $file_name from remote backupset $remote_backupset"
+        log "Running: rclone copy \"$remote_backupset:/$relative_path\" \"$TEMP_DIR/$label/\""
+        rclone copy "$remote_backupset:/$relative_path" "$TEMP_DIR/$label/"
 
         # Perform the comparison
-        if cmp -s "$source_file" "$TEMP_DIR/$label/$relative_path"; then
-            log "File $relative_path verified successfully on attempt $((retry_count + 1))."
+        log "Running comparison"
+        if cmp -s "$source_file" "$TEMP_DIR/$label/$file_name"; then
+            log "File $file_name verified successfully on attempt $((retry_count + 1))."
             SUCCESS_COUNT=$((SUCCESS_COUNT + 1))
             success=true
             retried=$retry_count
             break
         else
-            log "File $relative_path failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
+            log "File $file_name failed verification on attempt $((retry_count + 1))! Source and backup files differ or backup file is missing."
             fail_after_retries=true
 
             # If retries remain, sleep before retrying
@@ -105,8 +113,8 @@ verify_file_with_retry() {
         retry_count=$((retry_count + 1))
     done
     
-    # Clean up the file after verification
-    rm -f "$TEMP_DIR/$label/$relative_path"
+    # Clean up the temporary local file after verification
+    rm -f "$TEMP_DIR/$label/$file_name"
 
     if [ "$success" = true ]; then
         # Add success result to the summary
@@ -124,7 +132,9 @@ verify_file_with_retry() {
 
             # Generate the rclone compare command to manually verify the file
             echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
-            echo "  rclone check $source_file $remote_file --include $relative_path" >> "$SUMMARY_FILE"
+            echo "  rclone copy \"$remote_backupset\" \"$TEMP_DIR/$label/\" " >> "$SUMMARY_FILE"
+            echo "  Manually compare \"$source_file\" with \"$TEMP_DIR/$label/$file_name\" " >> "$SUMMARY_FILE"
+            echo "  Do NOT forget to cleanup \"$TEMP_DIR\" after checking." >> "$SUMMARY_FILE"
             echo "" >> "$SUMMARY_FILE"
         fi
     fi
@@ -149,26 +159,63 @@ verify_files() {
         relative_path=${file#"$source_dir"}
 
         # Create a subdirectory in TEMP_DIR for this backup
-        mkdir -p "$TEMP_DIR/$label/$(dirname "$relative_path")"
+        mkdir -p "$TEMP_DIR/$label"
 
         # Perform the file verification with retry
         verify_file_with_retry "$file" "$relative_path" "$label" "$file" "$remote"
     done
 }
 
+# Function to verify a specific file
+verify_specific_file() {
+    local file=$1
+    local relative_path
+    local label
+    local source_file
+    local remote_file
+
+    # Find corresponding backup set
+    for backup in "${!BACKUP_SETS[@]}"; do
+        local_dir=${BACKUP_SETS["${backup/_remote/_local}"]}
+        remote_dir=${BACKUP_SETS["${backup/_local/_remote}"]}
+
+        if [[ "$file" == $local_dir* ]]; then
+            label="$backup"
+            source_file="$file"
+            # Strip the local directory part to get the relative file path for remote
+            relative_path=${file#"$local_dir"}
+
+            # Ensure the remote path does not have an extra slash
+            remote_dir="${remote_dir%/}"
+
+            # Now call the verification function with the correct paths
+            verify_file_with_retry "$file" "$relative_path" "$label" "$source_file" "$remote_dir"
+            return
+        fi
+    done
+
+    log "No matching backup set found for $file. Are you sure is it backed up?"
+    exit 1
+}
+
 # Start verification process
 echo "Backup verification started at $(date)" > "$LOG_FILE"
 echo "Summary of Backup Verification" > "$SUMMARY_FILE"
 
-# Iterate over the BACKUP_SETS and process them
-for backup in "${!BACKUP_SETS[@]}"; do
-    if [[ "$backup" == *"_local" ]]; then
-        local_dir=${BACKUP_SETS[$backup]}
-        remote_dir=${BACKUP_SETS["${backup/_local/_remote}"]}
-        verify_files "$backup" "$local_dir" "$remote_dir"
-        rm -rf "$TEMP_DIR/$backup"  # Only delete the temporary files after processing each backup set
-    fi
-done
+# Check if --file flag is set
+if [ -n "$SPECIFIED_FILE" ]; then
+    verify_specific_file "$SPECIFIED_FILE"
+else
+    # Iterate over the BACKUP_SETS and process them
+    for backup in "${!BACKUP_SETS[@]}"; do
+        if [[ "$backup" == *"_local" ]]; then
+            local_dir=${BACKUP_SETS[$backup]}
+            remote_dir=${BACKUP_SETS["${backup/_local/_remote}"]}
+            verify_files "$backup" "$local_dir" "$remote_dir"
+            rm -rf "$TEMP_DIR/$backup"  # Only delete the temporary files after processing each backup set
+        fi
+    done
+fi
 
 # Final summary
 TOTAL_COUNT=$((SUCCESS_COUNT + FAIL_COUNT))
@@ -195,4 +242,3 @@ fi
 
 # Cleanup TEMP_DIR but preserve BASE_DIR
 rm -rf "$TEMP_DIR"
-
