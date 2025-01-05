@@ -14,9 +14,9 @@ QUIET=false             # Set to true to suppress output (use --quiet flag to en
 # Directories to verify
 declare -A BACKUP_SETS=( 
     ["koofr_local"]="/data/koofr/"
-    ["koofr_remote"]="koofr:/"
+    ["koofr_remote"]="koofr"
     ["onedrive_local"]="/data/onedrive/"
-    ["onedrive_remote"]="onedrive:/"
+    ["onedrive_remote"]="onedrive"
 )
 
 # Log file
