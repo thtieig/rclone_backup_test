@@ -135,7 +135,8 @@ verify_file_with_retry() {
             # Generate the rclone compare command to manually verify the file
             echo "  [Manual Check] To verify, run the following command:" >> "$SUMMARY_FILE"
             echo "  rclone copy \"$remote_file\" \"$TEMP_DIR/$label/\" " >> "$SUMMARY_FILE"
-            echo "  Manually compare \"$source_file\" with the file in \"$TEMP_DIR/$label/\" " >> "$SUMMARY_FILE"
+            echo "  Manually compare \"$source_file\" with \"$TEMP_DIR/$label/$file_name\" " >> "$SUMMARY_FILE"
+            echo "  Do NOT forget to cleanup \"$TEMP_DIR\" after checking." >> "$SUMMARY_FILE"
             echo "" >> "$SUMMARY_FILE"
         fi
     fi
